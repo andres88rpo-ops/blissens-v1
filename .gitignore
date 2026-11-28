@@ -1,0 +1,12 @@
+# Nunca subir datos reales de pacientes a GitHub
+*.xlsx
+*.xls
+*.csv
+!datos_demo/*.xlsx
+
+# Entorno de Python y base local
+.venv/
+__pycache__/
+.pytest_cache/
+blissens.db
+check_db.py

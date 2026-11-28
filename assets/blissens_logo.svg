@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="120" height="120">
+  <defs>
+    <linearGradient id="blissensRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="50%" stop-color="#F472B6"/>
+      <stop offset="100%" stop-color="#93C5FD"/>
+    </linearGradient>
+    <linearGradient id="blissensLetters" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED"/>
+      <stop offset="50%" stop-color="#DB2777"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="94" fill="#FFF9FC" stroke="url(#blissensRing)" stroke-width="5"/>
+  <circle cx="100" cy="100" r="83" fill="none" stroke="url(#blissensRing)" stroke-width="1.5" stroke-opacity="0.55"/>
+  <text x="86" y="102" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="78" font-weight="400" fill="url(#blissensLetters)">B</text>
+  <text x="112" y="144" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="78" font-weight="400" fill="url(#blissensLetters)">S</text>
+</svg>

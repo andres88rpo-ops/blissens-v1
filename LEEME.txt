@@ -1,0 +1,14 @@
+BLISSENS ODONTOLOGÍA · GUÍA RÁPIDA DE EJECUCIÓN
+==============================================
+
+1. Descomprime toda esta carpeta en tu computador.
+2. Si Windows bloquea "iniciar_blissens.bat" (Control Inteligente de Aplicaciones):
+   - Haz clic derecho en un espacio vacío dentro de esta carpeta -> "Abrir en Terminal" (o PowerShell/CMD).
+   - Ejecuta:
+       python iniciar.py
+   (Eso creará el entorno virtual, instalará todo y abrirá la app en tu navegador.)
+
+Roles y PINs de acceso:
+- Paciente: acceso libre
+- Recepción: PIN 1234
+- Administrador: PIN 2026

@@ -1,0 +1,11 @@
+# Identidad visual pastel de Blissens (paleta del logo: lila, rosa y azul cielo)
+[theme]
+base = "light"
+primaryColor = "#D96BA6"
+backgroundColor = "#FCF8FC"
+secondaryBackgroundColor = "#F4EEF8"
+textColor = "#2B2238"
+font = "sans serif"
+
+[server]
+headless = true
