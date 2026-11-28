@@ -368,3 +368,28 @@ def test_asistente_ia_acciones_reales(tmp_path, monkeypatch):
         f"Cancela la cita #{m_id.group(1)}", citas, resumen, bandeja, "2026-11-20"
     )
     assert "anulado" in r_canc.lower()
+
+
+def test_autopilot_llenar_dia_y_reasignacion(tmp_path, monkeypatch):
+    db_test = tmp_path / "test_autopilot.db"
+    monkeypatch.setattr(init_db, "DB_PATH", db_test)
+    init_db.init_db()
+
+    citas, resumen, bandeja = motor.analizar(ESTADOS, AGENDA, "2026-11-20")
+    res_auto = motor.autopilot_llenar_dia_db(citas, resumen, bandeja, "2026-11-23")
+    assert res_auto["nuevas_asignadas"] >= 1
+    primera_id = res_auto["detalle"][0]["cita_id"]
+
+    # Confirmar una cita creada por autopilot
+    r_conf = motor.procesar_respuesta_paciente_db(primera_id, "confirmar")
+    assert r_conf["ok"]
+
+    # Cancelar y verificar reasignación automática si hay más de 1 hueco o con otra cita
+    e_db = motor.cargar_estados_desde_db()
+    a_db = motor.cargar_agenda_desde_db()
+    citas_act = motor.unir(e_db, a_db)
+    r_canc = motor.procesar_respuesta_paciente_db(
+        primera_id, "cancelar", citas_existentes=citas_act, bandeja=bandeja, resumen=resumen
+    )
+    assert r_canc["ok"]
+    assert r_canc["reasignada"] is not None

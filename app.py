@@ -668,13 +668,22 @@ if st.session_state.rol == "Paciente":
                         else:
                             st.warning(msg_c)
                     if col_mc2.button("❌ Cancelar cita", use_container_width=True):
-                        ok_x, msg_x = motor.actualizar_estado_cita_db(sel_mc[0], "Anulado")
-                        if ok_x:
-                            st.toast(msg_x, icon="❌")
+                        res_x = motor.procesar_respuesta_paciente_db(
+                            sel_mc[0],
+                            "cancelar",
+                            citas_existentes=citas,
+                            bandeja=bandeja,
+                            resumen=resumen,
+                        )
+                        if res_x["ok"]:
+                            msg_reas = res_x["mensaje"]
+                            if res_x.get("reasignada"):
+                                msg_reas += f" · Reasignada automáticamente a {res_x['reasignada']['paciente']}"
+                            st.toast(msg_reas, icon="❌")
                             st.cache_data.clear()
                             st.rerun()
                         else:
-                            st.warning(msg_x)
+                            st.warning(res_x["mensaje"])
     st.stop()
 
 
@@ -1308,6 +1317,17 @@ def render_asistente_flotante():
                 pregunta_rapida = "¿Cómo va el ranking de profesionales?"
             if b5.button("⚡ Ocupar 1er hueco libre de mañana", key="ia_f_ocupar", use_container_width=True):
                 pregunta_rapida = "Ocupa el primer hueco libre de mañana"
+            if st.button("🤖 Piloto Automático (llenar día completo)", key="ia_f_autopilot", use_container_width=True):
+                res_auto = motor.autopilot_llenar_dia_db(citas_rol, resumen, bandeja, siguiente_dia_habil(corte))
+                st.cache_data.clear()
+                resumen_txt = (
+                    f"🤖 **Piloto Automático ejecutado ({res_auto['fecha']}):**\n"
+                    f"- Huecos llenados automáticamente: **{res_auto['nuevas_asignadas']}**\n"
+                    f"- Invitaciones enviadas a `log_mensajes` con confirmación/cancelación."
+                )
+                st.session_state.chat_blissens.append({"role": "user", "content": "Ejecutar Piloto Automático del día"})
+                st.session_state.chat_blissens.append({"role": "assistant", "content": resumen_txt})
+                st.rerun()
 
             for m in st.session_state.chat_blissens[-6:]:
                 with st.chat_message(m["role"]):

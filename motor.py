@@ -1255,6 +1255,120 @@ def listar_estado_accesos_db():
         conn.close()
 
 
+def autopilot_llenar_dia_db(citas, resumen, bandeja, fecha_obj):
+    """Piloto automático: llena los huecos libres de `fecha_obj` con pacientes prioritarios,
+    registra sus invitaciones en `log_mensajes` y devuelve el resumen del día.
+    """
+    dia_ts = pd.Timestamp(fecha_obj).normalize()
+    while dia_ts.weekday() >= 5:
+        dia_ts += timedelta(days=1)
+
+    huecos = huecos_del_dia(citas, dia_ts.date())
+    if not huecos or bandeja is None or bandeja.empty:
+        return {"fecha": dia_ts.strftime("%Y-%m-%d"), "nuevas_asignadas": 0, "detalle": []}
+
+    ya_en_dia = set(citas[citas["fecha"] == dia_ts]["paciente_id"].astype("int64"))
+    profs = profesionales_disponibles(citas)
+    creadas = []
+    idx_cand = 0
+
+    for h in huecos:
+        cursor = h.inicio
+        while cursor + timedelta(minutes=30) <= h.fin and idx_cand < len(bandeja):
+            cand = bandeja.iloc[idx_cand]
+            idx_cand += 1
+            if int(cand["paciente_id"]) in ya_en_dia:
+                continue
+
+            cel_s = resumen.loc[resumen["paciente_id"] == cand["paciente_id"], "celular"]
+            cel = cel_s.iloc[0] if not cel_s.empty and pd.notna(cel_s.iloc[0]) else "3000000000"
+            if not mensajes.normalizar_celular(cel):
+                cel = "3000000000"
+
+            fin_slot = cursor + timedelta(minutes=30)
+            ok, cid, _ = reservar_cita_db(
+                nombre=cand["nombre"],
+                celular=cel,
+                email="",
+                servicio=(cand["ultimo_servicio"] or "Control odontológico"),
+                inicio=cursor,
+                fin=fin_slot,
+                profesional=profs[0] if profs else "Por asignar",
+                citas_existentes=citas,
+            )
+            if ok:
+                actualizar_estado_cita_db(cid, "No confirmado")
+                ya_en_dia.add(int(cand["paciente_id"]))
+                mensajes.registrar_envio_db(
+                    cand["paciente_id"],
+                    cand["nombre"],
+                    "Piloto Automático IA",
+                    "WhatsApp",
+                    mensajes.normalizar_celular(cel) or cel,
+                    f"Cita asignada {cursor:%d/%m %H:%M}",
+                    f"Hola {str(cand['nombre']).split(' ')[0]}, te asignamos espacio el {cursor:%d/%m %H:%M}. Confirma o cancela en tu portal.",
+                    "Enviado automático",
+                    f"Cita #{cid}",
+                )
+                creadas.append({
+                    "cita_id": int(cid),
+                    "paciente": cand["nombre"],
+                    "hora": f"{cursor:%H:%M}–{fin_slot:%H:%M}",
+                    "semaforo": cand["semaforo"],
+                    "estado": "No confirmado",
+                })
+            cursor = fin_slot
+
+    return {
+        "fecha": dia_ts.strftime("%Y-%m-%d"),
+        "nuevas_asignadas": len(creadas),
+        "detalle": creadas,
+    }
+
+
+def procesar_respuesta_paciente_db(cita_id, accion, citas_existentes=None, bandeja=None, resumen=None):
+    """Recibe respuesta automática del paciente (confirmar o cancelar).
+    Si cancela, anula la cita, libera el hueco y reasigna automáticamente al siguiente candidato.
+    """
+    if accion == "confirmar":
+        ok, msg = actualizar_estado_cita_db(cita_id, "Confirmado")
+        return {"ok": ok, "mensaje": f"✅ {msg}", "reasignada": None}
+
+    ok, msg = actualizar_estado_cita_db(cita_id, "Anulado")
+    if not ok:
+        return {"ok": False, "mensaje": f"⚠️ {msg}", "reasignada": None}
+
+    reasignada = None
+    if citas_existentes is not None and not citas_existentes.empty and bandeja is not None and not bandeja.empty:
+        fila_c = citas_existentes[citas_existentes["cita_id"] == int(cita_id)]
+        if not fila_c.empty and pd.notna(fila_c.iloc[0]["inicio"]):
+            ini = pd.Timestamp(fila_c.iloc[0]["inicio"]).to_pydatetime()
+            fin = pd.Timestamp(fila_c.iloc[0]["fin"]).to_pydatetime()
+            pid_ant = int(fila_c.iloc[0]["paciente_id"])
+            cands = bandeja[bandeja["paciente_id"] != pid_ant]
+            if not cands.empty:
+                sig = cands.iloc[0]
+                cel = "3000000000"
+                if resumen is not None and not resumen.empty:
+                    cs = resumen.loc[resumen["paciente_id"] == sig["paciente_id"], "celular"]
+                    if not cs.empty and mensajes.normalizar_celular(cs.iloc[0]):
+                        cel = cs.iloc[0]
+                ok_r, cid_r, _ = reservar_cita_db(
+                    nombre=sig["nombre"],
+                    celular=cel,
+                    email="",
+                    servicio=(sig["ultimo_servicio"] or "Control odontológico"),
+                    inicio=ini,
+                    fin=fin,
+                    profesional=fila_c.iloc[0]["profesional"] or "Por asignar",
+                )
+                if ok_r:
+                    actualizar_estado_cita_db(cid_r, "No confirmado")
+                    reasignada = {"cita_id": int(cid_r), "paciente": sig["nombre"], "hora": f"{ini:%H:%M}–{fin:%H:%M}"}
+
+    return {"ok": True, "mensaje": f"❌ {msg}", "reasignada": reasignada}
+
+
 def candidatos_para_hueco(bandeja, resumen, hueco, cantidad=3, excluir=()):
     """Lista de espera: a quién ofrecerle un espacio libre (alto valor primero).
 
