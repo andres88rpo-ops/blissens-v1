@@ -338,3 +338,33 @@ def test_fusion_multisede_seguimiento_especialista_oficina_y_seguridad(tmp_path,
     motor.desbloquear_rol_db("Recepción")
     bloq_post, _ = motor.esta_bloqueado_db("Recepción")
     assert not bloq_post
+
+
+def test_asistente_ia_acciones_reales(tmp_path, monkeypatch):
+    db_test = tmp_path / "test_ia_acciones.db"
+    monkeypatch.setattr(init_db, "DB_PATH", db_test)
+    init_db.init_db()
+
+    citas, resumen, bandeja = motor.analizar(ESTADOS, AGENDA, "2026-11-20")
+
+    # 1. Ocupar primer hueco libre de mañana (2026-11-23 porque 21 y 22 son fin de semana)
+    r_ocupar = motor.responder_pregunta_agenda(
+        "Ocupa el primer hueco libre de mañana", citas, resumen, bandeja, "2026-11-20"
+    )
+    assert "hueco ocupado" in r_ocupar.lower()
+
+    # 2. Agendar por comando natural en una fecha libre futura
+    r_ag = motor.responder_pregunta_agenda(
+        "Agenda a Valentina Ruiz cel 3009876543 para Limpieza el 2026-12-15 a las 10:00",
+        citas, resumen, bandeja, "2026-11-20",
+    )
+    assert "✅" in r_ag
+
+    # 3. Cancelar cita recién creada usando el ID retornado
+    import re
+    m_id = re.search(r"#(\d+)", r_ag)
+    assert m_id is not None
+    r_canc = motor.responder_pregunta_agenda(
+        f"Cancela la cita #{m_id.group(1)}", citas, resumen, bandeja, "2026-11-20"
+    )
+    assert "anulado" in r_canc.lower()

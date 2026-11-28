@@ -755,10 +755,118 @@ def calendario_semanal(citas, fecha_ref, profesional=None, sillon=None):
 
 
 def responder_pregunta_agenda(pregunta, citas, resumen, bandeja, corte):
-    """Responde preguntas en lenguaje natural sobre la agenda usando los datos reales."""
-    q = str(pregunta or "").strip().lower()
+    """Responde preguntas y ejecuta acciones reales sobre la agenda (agendar, ocupar hueco, confirmar/cancelar)."""
+    import re
+
+    q_orig = str(pregunta or "").strip()
+    q = q_orig.lower()
     corte_ts = pd.Timestamp(corte).normalize()
     k = indicadores(citas, resumen, bandeja, citas["fecha"].min().date(), corte)
+
+    # --- ACCIÓN 1: Confirmar o cancelar cita por número (#123456) ---
+    m_estado = re.search(r"\b(confirma|confirmar|cancela|cancelar|anula|anular)\b.*?(\d{3,})", q)
+    if m_estado:
+        verbo = m_estado.group(1)
+        cid = int(m_estado.group(2))
+        nuevo_est = "Confirmado" if verbo.startswith("confirm") else "Anulado"
+        ok, msg = actualizar_estado_cita_db(cid, nuevo_est)
+        return f"✅ {msg}" if ok else f"⚠️ {msg}"
+
+    # --- ACCIÓN 2: Ocupar el primer hueco libre con el paciente de mayor prioridad ---
+    if any(w in q for w in ("ocupa", "llena", "asigna")) and any(w in q for w in ("hueco", "espacio", "cupo")):
+        dia_obj = corte_ts + timedelta(days=1) if "mañana" in q else corte_ts
+        m_fecha = re.search(r"(\d{4}-\d{2}-\d{2})", q)
+        if m_fecha:
+            dia_obj = pd.Timestamp(m_fecha.group(1)).normalize()
+        while dia_obj.weekday() >= 5:
+            dia_obj += timedelta(days=1)
+
+        huecos = huecos_del_dia(citas, dia_obj.date())
+        if not huecos:
+            return f"⚠️ No encontré espacios libres para el {DIAS_SEMANA[dia_obj.weekday()]} {dia_obj:%d/%m/%Y}."
+        if bandeja is None or bandeja.empty:
+            return "⚠️ No hay pacientes pendientes en la lista de recuperación para asignar."
+
+        hueco = huecos[0]
+        ini = hueco.inicio
+        fin = min(hueco.fin, ini + timedelta(minutes=30))
+        candidato = bandeja.iloc[0]
+        cel_row = resumen.loc[resumen["paciente_id"] == candidato["paciente_id"], "celular"]
+        cel = cel_row.iloc[0] if not cel_row.empty and pd.notna(cel_row.iloc[0]) else "3000000000"
+        if not mensajes.normalizar_celular(cel):
+            cel = "3000000000"
+
+        profs = profesionales_disponibles(citas)
+        ok, cid, msg = reservar_cita_db(
+            nombre=candidato["nombre"],
+            celular=cel,
+            email="",
+            servicio=(candidato["ultimo_servicio"] or "Control odontológico"),
+            inicio=ini,
+            fin=fin,
+            profesional=profs[0] if profs else "Por asignar",
+            citas_existentes=citas,
+        )
+        if ok:
+            return (
+                f"✅ **Hueco ocupado automáticamente:**\n"
+                f"- **Cita #{cid}** · {ini:%d/%m/%Y %H:%M}–{fin:%H:%M}\n"
+                f"- **Paciente:** {candidato['nombre']} (prioridad {int(candidato['prioridad'])}, {candidato['semaforo']})\n"
+                f"- Guardada en `blissens.db`."
+            )
+        return f"⚠️ No se pudo ocupar el hueco: {msg}"
+
+    # --- ACCIÓN 3: Agendar cita por comando natural ("Agenda a Nombre cel 300... mañana a las 09:00") ---
+    if any(w in q for w in ("agenda", "agendar", "reserva", "reservar")) and re.search(r"\b3\d{9}\b", q):
+        m_cel = re.search(r"\b(3\d{9})\b", q)
+        celular = m_cel.group(1)
+
+        m_nom = re.search(r"(?:agenda(?:r)?|reserva(?:r)?)\s+(?:a\s+)?([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,40}?)(?=\s+(?:cel|tel|3\d{9}|para|el|hoy|mañana|a las|\d{1,2}:))", q_orig, re.IGNORECASE)
+        nombre = m_nom.group(1).strip().title() if m_nom else "Paciente Nuevo"
+
+        dia_obj = corte_ts + timedelta(days=1) if "mañana" in q else corte_ts
+        m_fecha = re.search(r"(\d{4}-\d{2}-\d{2})", q)
+        if m_fecha:
+            dia_obj = pd.Timestamp(m_fecha.group(1)).normalize()
+
+        q_sin_nums = re.sub(r"\d{4}-\d{2}-\d{2}", " ", q)
+        q_sin_nums = re.sub(r"\b3\d{9}\b", " ", q_sin_nums)
+        m_hora = re.search(r"(?:a\s+las\s+)?\b(\d{1,2})(?::(\d{2}))\s*(am|pm)?\b|\b(\d{1,2})\s*(am|pm)\b", q_sin_nums)
+        hora_h, hora_m = 9, 0
+        if m_hora:
+            if m_hora.group(1):
+                hora_h = int(m_hora.group(1))
+                hora_m = int(m_hora.group(2) or 0)
+                ampm = m_hora.group(3)
+            else:
+                hora_h = int(m_hora.group(4))
+                hora_m = 0
+                ampm = m_hora.group(5)
+            if ampm == "pm" and hora_h < 12:
+                hora_h += 12
+            elif ampm == "am" and hora_h == 12:
+                hora_h = 0
+
+        ini = datetime(dia_obj.year, dia_obj.month, dia_obj.day, hora_h, hora_m)
+        fin = ini + timedelta(minutes=30)
+
+        m_srv = re.search(r"\bpara\s+([A-Za-zÁÉÍÓÚáéíóúÑñ ]{3,35}?)(?=\s+(?:el|hoy|mañana|a las|\d{1,2}:|$))", q_orig, re.IGNORECASE)
+        servicio = m_srv.group(1).strip().capitalize() if m_srv else "Valoración odontológica"
+
+        profs = profesionales_disponibles(citas)
+        ok, cid, msg = reservar_cita_db(
+            nombre=nombre,
+            celular=celular,
+            email="",
+            servicio=servicio,
+            inicio=ini,
+            fin=fin,
+            profesional=profs[0] if profs else "Por asignar",
+            citas_existentes=citas,
+        )
+        if ok:
+            return f"✅ {msg} ({ini:%d/%m/%Y %H:%M}–{fin:%H:%M}, {servicio})."
+        return f"⚠️ {msg}"
 
     if any(w in q for w in ("hueco", "libre", "espacio", "disponib", "mañana", "hoy")):
         dia_obj = corte_ts + timedelta(days=1) if "mañana" in q else corte_ts

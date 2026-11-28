@@ -1296,6 +1296,7 @@ def render_asistente_flotante():
 
             b1, b2 = st.columns(2)
             b3, b4 = st.columns(2)
+            b5 = st.container()
             pregunta_rapida = None
             if b1.button("🕳️ Huecos mañana", key="ia_f_huecos", use_container_width=True):
                 pregunta_rapida = "¿Qué huecos hay mañana?"
@@ -1305,6 +1306,8 @@ def render_asistente_flotante():
                 pregunta_rapida = "¿Cuánto ingreso podemos recuperar?"
             if b4.button("🏆 Profesionales", key="ia_f_prof", use_container_width=True):
                 pregunta_rapida = "¿Cómo va el ranking de profesionales?"
+            if b5.button("⚡ Ocupar 1er hueco libre de mañana", key="ia_f_ocupar", use_container_width=True):
+                pregunta_rapida = "Ocupa el primer hueco libre de mañana"
 
             for m in st.session_state.chat_blissens[-6:]:
                 with st.chat_message(m["role"]):
@@ -1312,13 +1315,15 @@ def render_asistente_flotante():
 
             with st.form("form_ia_flotante", clear_on_submit=True):
                 c_in, c_btn = st.columns([3, 1])
-                pregunta_txt = c_in.text_input("Pregunta", label_visibility="collapsed", placeholder="Escribe tu pregunta...")
+                pregunta_txt = c_in.text_input("Pregunta", label_visibility="collapsed", placeholder="Ej: Agenda a Ana 3001234567 mañana 9:00...")
                 enviar_ia = c_btn.form_submit_button("Enviar", use_container_width=True)
 
             pregunta = pregunta_rapida or (pregunta_txt if enviar_ia and pregunta_txt.strip() else None)
             if pregunta:
                 st.session_state.chat_blissens.append({"role": "user", "content": pregunta})
-                resp = motor.responder_pregunta_agenda(pregunta, citas, resumen, bandeja, corte)
+                resp = motor.responder_pregunta_agenda(pregunta, citas_rol, resumen, bandeja, corte)
+                if resp.startswith("✅"):
+                    st.cache_data.clear()
                 st.session_state.chat_blissens.append({"role": "assistant", "content": resp})
                 st.rerun()
 
