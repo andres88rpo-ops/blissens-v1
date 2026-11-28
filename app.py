@@ -695,7 +695,24 @@ enlace_mail = st.column_config.LinkColumn("Correo", display_text="Abrir ✉️")
 
 
 def render_agenda_dia():
-    dia = st.date_input("Día", value=siguiente_dia_habil(corte), key="dia_hoy")
+    col_d, col_auto = st.columns([2, 2])
+    dia = col_d.date_input("Día", value=siguiente_dia_habil(corte), key="dia_hoy")
+    col_auto.markdown("<div style='height: 28px'></div>", unsafe_allow_html=True)
+    if col_auto.button(
+        "⚡ Organizar agenda del día (Piloto Automático)",
+        key="btn_organizar_dia_top",
+        type="primary",
+        use_container_width=True,
+    ):
+        res_auto = motor.autopilot_llenar_dia_db(
+            citas, bandeja, resumen, fecha_obj=pd.Timestamp(dia).date()
+        )
+        st.session_state["ultimo_autopilot_dia"] = res_auto["mensaje"]
+        st.toast("⚡ Agenda del día organizada", icon="🤖")
+        st.cache_data.clear()
+        st.rerun()
+    if st.session_state.get("ultimo_autopilot_dia"):
+        st.success(st.session_state.pop("ultimo_autopilot_dia"))
     vista = motor.citas_del_dia(citas_rol, resumen, dia)
     if vista.empty:
         st.info("No hay citas registradas para este día.")
